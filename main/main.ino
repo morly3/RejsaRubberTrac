@@ -121,11 +121,6 @@ void setup(){
   cfg.serial_baudrate = 115200;
   cfg.clear_display = !l1WakeCycle;
   M5.begin(cfg);
-  // Available in newer ESP32 Arduino cores; older PlatformIO cores do not
-  // expose this method and use their default TX timeout.
-  #if defined(ESP_ARDUINO_VERSION_MAJOR) && (ESP_ARDUINO_VERSION_MAJOR >= 3)
-    Serial.setTxTimeoutMs(0);
-  #endif
   m5Preferences.begin("rubbertrack", false);
   lcdOffAt = l1WakeCycle ? 0 : millis() + LCD_STARTUP_DURATION;
   M5.Display.setBrightness(l1WakeCycle ? 0 : 128);
@@ -596,15 +591,13 @@ void updateM5StickDisplay(void) {
   int imageHeight = cellHeight * FIS_Y;
   int imageX = (imageAreaWidth - imageWidth) / 2;
   int imageY = (displayHeight - imageHeight) / 2;
-  bool reverseLayout = (strcmp(wheelPos, "FR") == 0 || strcmp(wheelPos, "RR") == 0) != (mirrorTire != 0);
+  bool reverseWheel = strcmp(wheelPos, "FR") == 0 || strcmp(wheelPos, "RR") == 0;
 
   lcdCanvas.fillScreen(BLACK);
   for (uint8_t y=0; y<FIS_Y; y++) {
     for (uint8_t x=0; x<FIS_X; x++) {
-      uint8_t sourceX = reverseLayout ? FIS_X - 1 - x : x;
-      uint8_t sourceY = reverseLayout ? FIS_Y - 1 - y : y;
       lcdCanvas.fillRect(imageX + x * cellWidth, imageY + y * cellHeight, cellWidth, cellHeight,
-                         thermalColor(tempSensor.image[sourceY * FIS_X + sourceX], minimum, maximum));
+                         thermalColor(tempSensor.image[y * FIS_X + x], minimum, maximum));
     }
   }
   int targetY = imageY + IGNORE_TOP_ROWS * cellHeight;
@@ -613,8 +606,8 @@ void updateM5StickDisplay(void) {
   lcdCanvas.drawRect(imageX + 1, targetY + 1, imageWidth - 2, targetHeight - 2, RED);
   lcdCanvas.drawRect(imageX + 2, targetY + 2, imageWidth - 4, targetHeight - 4, RED);
 
-  int settingsX = imageAreaWidth;
-  bool reverseText = strcmp(wheelPos, "FR") == 0 || strcmp(wheelPos, "RR") == 0;
+  int settingsX = displayWidth - settingsWidth;
+  bool reverseText = mirrorTire != 0;
   settingsCanvas.setRotation(reverseText ? 2 : 0);
   settingsCanvas.fillScreen(BLACK);
   settingsCanvas.setTextColor(WHITE, BLACK);
@@ -624,7 +617,11 @@ void updateM5StickDisplay(void) {
   settingsCanvas.setCursor(4, 76);
   if (lcdSelection == 2) settingsCanvas.fillRect(4, 74, 76, 20, WHITE);
   settingsCanvas.setTextColor(lcdSelection == 2 ? RED : WHITE, lcdSelection == 2 ? WHITE : BLACK);
-  settingsCanvas.print("INSIDE");
+  const char* sideLabel = mirrorTire ? "<-OUT" : "IN->";
+  if (reverseWheel) {
+    sideLabel = mirrorTire ? "<-IN" : "OUT->";
+  }
+  settingsCanvas.print(sideLabel);
   settingsCanvas.setTextColor(WHITE, BLACK);
   const char* tirePositions[] = {"FL", "FR", "RL", "RR"};
   const int tireX[] = {4, 44, 4, 44};
@@ -650,11 +647,7 @@ void updateM5StickDisplay(void) {
 }
 
 void updateM5DisplayRotation(void) {
-  bool reverseWheel = strcmp(wheelPos, "FR") == 0 || strcmp(wheelPos, "RR") == 0;
-  uint8_t rotation = 3;
-  if (reverseWheel) rotation = (rotation + 2) % 4;
-  if (mirrorTire) rotation = (rotation + 2) % 4;
-  M5.Display.setRotation(rotation);
+  M5.Display.setRotation(3);
   lcdCanvas.deleteSprite();
   lcdCanvas.createSprite(M5.Display.width(), M5.Display.height());
   settingsCanvas.deleteSprite();
